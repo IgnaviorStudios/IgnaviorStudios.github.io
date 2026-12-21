@@ -24,11 +24,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          count() {
+          items() {
             curl -fsS -G "https://api.trello.com/1/lists/$1/cards" \
               --data-urlencode "key=$TRELLO_KEY" \
               --data-urlencode "token=$TRELLO_TOKEN" \
-              --data-urlencode "fields=id" | jq length
+              --data-urlencode "checklists=all" \
+              --data-urlencode "fields=id" |
+            jq -r '
+              [ .[] |
+                ([.checklists[].checkItems[]]) as $i |
+                if ($i | length) == 0 then {d: 0, t: 1}
+                else {d: ([$i[] | select(.state == "complete")] | length),
+                      t: ($i | length)} end
+              ] | "\(map(.d) | add // 0) \(map(.t) | add // 0)"'
           }
 
           pct() {
@@ -36,16 +44,28 @@ jobs:
             if [ "$total" -eq 0 ]; then echo 0; else echo $(( 100 * $1 / total )); fi
           }
 
-          c_done=$(count "$CURRENT_DONE")
-          c_todo=$(count "$CURRENT_BACKLOG")
-          f_done=$(count "$FUTURE_DONE")
-          f_todo=$(count "$FUTURE_BACKLOG")
+          progress() {
+            local out bd bt dd dt
+            out=$(items "$1"); read -r bd bt <<< "$out"
+            out=$(items "$2"); read -r dd dt <<< "$out"
+            echo "$(( bd + dt )) $(( bt - bd ))"
+          }
+
+          read -r c_done c_todo <<< "$(progress "$CURRENT_BACKLOG" "$CURRENT_DONE")"
+          read -r f_done f_todo <<< "$(progress "$FUTURE_BACKLOG" "$FUTURE_DONE")"
+
+          cur=$(pct "$c_done" "$c_todo")
+          fut=$(pct "$f_done" "$f_todo")
+
+          if [ -f tuusula/progress.json ] && \
+             [ "$(jq -c '[.current,.future]' tuusula/progress.json)" = "[$cur,$fut]" ]; then
+            echo "No change ($cur / $fut)"
+            exit 0
+          fi
 
           mkdir -p tuusula
           printf '{"current":%d,"future":%d,"updated":"%s"}\n' \
-            "$(pct "$c_done" "$c_todo")" \
-            "$(pct "$f_done" "$f_todo")" \
-            "$(date -u +%FT%TZ)" > tuusula/progress.json
+            "$cur" "$fut" "$(date -u +%FT%TZ)" > tuusula/progress.json
 
       - name: Commit
         run: |
