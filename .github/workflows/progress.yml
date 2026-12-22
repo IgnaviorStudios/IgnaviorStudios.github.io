@@ -45,6 +45,10 @@ jobs:
           }
 
           progress() {
+            echo "lists: backlog=$1 done=$2" >&2
+            echo "backlog (total): $(items "$1")" >&2
+            echo "done    (total): $(items "$2")" >&2
+
             local out bd bt dd dt
             out=$(items "$1"); read -r bd bt <<< "$out"
             out=$(items "$2"); read -r dd dt <<< "$out"
@@ -53,6 +57,9 @@ jobs:
 
           read -r c_done c_todo <<< "$(progress "$CURRENT_BACKLOG" "$CURRENT_DONE")"
           read -r f_done f_todo <<< "$(progress "$FUTURE_BACKLOG" "$FUTURE_DONE")"
+
+          echo "current: done=$c_done todo=$c_todo"
+          echo "future: done=$f_done todo=$f_todo"
 
           cur=$(pct "$c_done" "$c_todo")
           fut=$(pct "$f_done" "$f_todo")
